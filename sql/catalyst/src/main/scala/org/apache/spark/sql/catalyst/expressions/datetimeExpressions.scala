@@ -3327,12 +3327,15 @@ case class ParseToDate(
   extends RuntimeReplaceable with ImplicitCastInputTypes with TimeZoneAwareExpression {
 
   override lazy val replacement: Expression = withOrigin(origin) {
-    format.map { f =>
+    format.filterNot(_ => castsNonString).map { f =>
       Cast(GetTimestamp(left, f, TimestampType, "try_to_date", timeZoneId, ansiEnabled), DateType,
         timeZoneId, EvalMode.fromBoolean(ansiEnabled))
     }.getOrElse(Cast(left, DateType, timeZoneId,
       EvalMode.fromBoolean(ansiEnabled))) // backwards compatibility
   }
+
+  private def castsNonString: Boolean = left.resolved && !left.dataType.isInstanceOf[StringType] &&
+    !SQLConf.get.getConf(SQLConf.LEGACY_TO_TIMESTAMP_WITH_FORMAT_SKIP_INPUT_CAST)
 
   def this(left: Expression, format: Expression) = {
     this(left, Option(format))
@@ -3473,15 +3476,16 @@ case class ParseToTimestamp(
   extends RuntimeReplaceable with ImplicitCastInputTypes with TimeZoneAwareExpression {
 
   override lazy val replacement: Expression = withOrigin(origin) {
-    format.filterNot(_ => castsNanos).map { f =>
+    format.filterNot(_ => castsNonString).map { f =>
       GetTimestamp(left, f, dataType, "try_to_timestamp", timeZoneId, failOnError = failOnError)
     }.getOrElse(Cast(left, dataType, timeZoneId, ansiEnabled = failOnError))
   }
 
-  // The format only applies to a string, so a DATE or timestamp input converted to or from a
-  // nanosecond type is cast, as without a format.
-  private def castsNanos: Boolean = left.resolved && !left.dataType.isInstanceOf[StringType] &&
-    Seq(left.dataType, dataType).exists(_.isInstanceOf[AnyTimestampNanoType])
+  // The format only applies to a string, so a DATE or timestamp input is cast, as without a
+  // format.
+  private def castsNonString: Boolean = left.resolved && !left.dataType.isInstanceOf[StringType] &&
+    (!SQLConf.get.getConf(SQLConf.LEGACY_TO_TIMESTAMP_WITH_FORMAT_SKIP_INPUT_CAST) ||
+      Seq(left.dataType, dataType).exists(_.isInstanceOf[AnyTimestampNanoType]))
 
   def this(left: Expression, format: Expression) = {
     this(left, Option(format), SQLConf.get.timestampType)

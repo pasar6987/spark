@@ -9745,6 +9745,18 @@ object SQLConf {
       .booleanConf
       .createWithDefault(false)
 
+  val LEGACY_TO_TIMESTAMP_WITH_FORMAT_SKIP_INPUT_CAST =
+    buildConf("spark.sql.legacy.toTimestampWithFormat.skipInputCast")
+      .internal()
+      .doc("When true, to_timestamp, try_to_timestamp, to_timestamp_ltz, to_timestamp_ntz, " +
+        "to_date and try_to_date with a format do not cast a DATE, TIMESTAMP or TIMESTAMP_NTZ " +
+        "input to the result type, as in Spark 4.4 and earlier, so the result can be off by the " +
+        "session time zone's UTC offset. When false, they cast it, as they do without a format.")
+      .version("4.5.0")
+      .withBindingPolicy(ConfigBindingPolicy.SESSION)
+      .booleanConf
+      .createWithDefault(false)
+
   val LEGACY_EVAL_CURRENT_TIME = buildConf("spark.sql.legacy.earlyEvalCurrentTime")
     .internal()
     .doc("When set to true, evaluation and constant folding will happen for now() and " +

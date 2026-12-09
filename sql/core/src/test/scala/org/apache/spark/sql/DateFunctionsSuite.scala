@@ -1581,4 +1581,44 @@ class DateFunctionsSuite extends SharedSparkSession {
       df3.selectExpr("try_to_date(x)"),
       Seq(Row(Date.valueOf("2016-02-29")), Row(null), Row(null), Row(null)))
   }
+
+  test("SPARK-52457: to_timestamp and to_date with a format cast a non-string input") {
+    val fmt = "yyyy-MM-dd HH:mm:ss"
+    val inputs = Seq("ntz", "ltz", "d")
+    Seq(true, false).foreach { ansiEnabled =>
+      withSQLConf(
+          SQLConf.ANSI_ENABLED.key -> ansiEnabled.toString,
+          SQLConf.TIMESTAMP_TYPE.key -> "TIMESTAMP_LTZ",
+          SQLConf.SESSION_LOCAL_TIMEZONE.key -> "Asia/Seoul") {
+        val df = Seq(LocalDateTime.of(2000, 9, 1, 20, 0)).toDF("ntz")
+          .selectExpr("ntz", "CAST(ntz AS TIMESTAMP_LTZ) AS ltz", "CAST(ntz AS DATE) AS d")
+
+        def results: DataFrame = df.select(
+          to_timestamp($"ntz", fmt).cast("string"),
+          to_date($"ntz", fmt).cast("string"),
+          to_timestamp_ntz($"ltz", lit(fmt)).cast("string"),
+          to_timestamp_ntz($"d", lit(fmt)).cast("string"))
+        checkAnswer(
+          results,
+          Row("2000-09-01 20:00:00", "2000-09-01", "2000-09-01 20:00:00", "2000-09-01 00:00:00"))
+        withSQLConf(SQLConf.LEGACY_TO_TIMESTAMP_WITH_FORMAT_SKIP_INPUT_CAST.key -> "true") {
+          checkAnswer(
+            results,
+            Row("2000-09-02 05:00:00", "2000-09-02", "2000-09-01 11:00:00", "2000-08-31 15:00:00"))
+        }
+
+        Seq(
+          "to_timestamp" -> "TIMESTAMP_LTZ",
+          "try_to_timestamp" -> "TIMESTAMP_LTZ",
+          "to_timestamp_ltz" -> "TIMESTAMP_LTZ",
+          "to_timestamp_ntz" -> "TIMESTAMP_NTZ",
+          "to_date" -> "DATE",
+          "try_to_date" -> "DATE").foreach { case (func, dataType) =>
+          checkAnswer(
+            df.selectExpr(inputs.map(input => s"$func($input, '$fmt')"): _*),
+            df.selectExpr(inputs.map(input => s"CAST($input AS $dataType)"): _*))
+        }
+      }
+    }
+  }
 }
